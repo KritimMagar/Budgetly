@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import AppShell from './components/layout/AppShell.jsx'
+import MonthReviewGate from './components/review/MonthReviewGate.jsx'
 import BudgetsView from './views/BudgetsView.jsx'
 import MonthView from './views/MonthView.jsx'
 import SavingsView from './views/SavingsView.jsx'
@@ -33,6 +34,7 @@ export default function App() {
 
   return (
     <AppShell tabs={TABS} activeTab={tab} onTabChange={setTab}>
+      <MonthReviewGate />
       {tab === 'month' ? <MonthView month={month} onMonthChange={setMonth} /> : null}
       {tab === 'transactions' ? (
         <TransactionsView filters={filters} onFiltersChange={setFilters} />
