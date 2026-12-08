@@ -2,6 +2,7 @@ import { useState } from 'react'
 import AppShell from './components/layout/AppShell.jsx'
 import BudgetsView from './views/BudgetsView.jsx'
 import MonthView from './views/MonthView.jsx'
+import SavingsView from './views/SavingsView.jsx'
 import SettingsView from './views/SettingsView.jsx'
 import TransactionsView from './views/TransactionsView.jsx'
 import { currentMonth, monthRange } from './domain/dates.js'
@@ -11,6 +12,7 @@ const TABS = [
   { id: 'month', label: 'Month' },
   { id: 'transactions', label: 'Transactions' },
   { id: 'budgets', label: 'Budgets' },
+  { id: 'savings', label: 'Savings' },
   { id: 'settings', label: 'Settings' },
 ]
 
@@ -36,6 +38,7 @@ export default function App() {
         <TransactionsView filters={filters} onFiltersChange={setFilters} />
       ) : null}
       {tab === 'budgets' ? <BudgetsView month={month} onMonthChange={setMonth} onSeeCategory={showCategory} /> : null}
+      {tab === 'savings' ? <SavingsView /> : null}
       {tab === 'settings' ? <SettingsView /> : null}
     </AppShell>
   )
