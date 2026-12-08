@@ -2,9 +2,15 @@ import { useState } from 'react'
 import Button from '../ui/Button.jsx'
 import Modal from '../ui/Modal.jsx'
 import CategoryEditor from './CategoryEditor.jsx'
-import { categoriesOfKind, fallbackCategoryId, findCategory, isFallbackCategory } from '../../domain/categories.js'
+import {
+  BUCKET_LABELS,
+  categoriesOfKind,
+  fallbackCategoryId,
+  findCategory,
+  isReservedCategory,
+  nextColorKey,
+} from '../../domain/categories.js'
 import CategoryIcon from '../ui/CategoryIcon.jsx'
-import { nextColorKey } from '../../domain/categories.js'
 
 /**
  * One list per kind. Income and expense categories are managed apart, so
@@ -53,6 +59,11 @@ export default function CategoryManager({
             >
               <CategoryIcon name={row.icon} colorKey={row.colorKey} theme={theme} />
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{row.name}</span>
+              {row.bucket ? (
+                <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+                  {BUCKET_LABELS[row.bucket]}
+                </span>
+              ) : null}
               <span className="shrink-0 text-xs tabular text-zinc-500 dark:text-zinc-400">
                 {usageCounts[row.id] ?? 0}
               </span>
@@ -73,14 +84,14 @@ export default function CategoryManager({
           category={category}
           kind={kind}
           categories={categories}
-          canDelete={category ? !isFallbackCategory(category.id) : false}
+          canDelete={category ? !isReservedCategory(category.id) : false}
           usageCount={category ? (usageCounts[category.id] ?? 0) : 0}
           fallbackName={fallbackName}
           colorKey={category?.colorKey ?? nextColorKey(categories, kind)}
           theme={theme}
-          onSubmit={(name, icon) => {
-            if (category) onUpdate(category.id, { name, icon })
-            else onAdd(name, kind, icon)
+          onSubmit={(name, icon, bucket) => {
+            if (category) onUpdate(category.id, { name, icon, bucket })
+            else onAdd(name, kind, icon, bucket)
             close()
           }}
           onDelete={() => {

@@ -28,7 +28,7 @@ export default function SettingsView() {
     categories: state.categories,
     usageCounts,
     theme: state.settings.theme,
-    onAdd: (name, kind, icon) => dispatch(addCategory(name, kind, { icon })),
+    onAdd: (name, kind, icon, bucket) => dispatch(addCategory(name, kind, { icon, bucket })),
     onUpdate: (id, patch) => dispatch(updateCategory(id, patch)),
     onDelete: (id, reassignTo) => dispatch(deleteCategory(id, reassignTo)),
   }

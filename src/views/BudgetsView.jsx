@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 import MonthSwitcher from '../components/layout/MonthSwitcher.jsx'
+import AllocationEditor from '../components/budgets/AllocationEditor.jsx'
+import AllocationPanel from '../components/budgets/AllocationPanel.jsx'
 import BudgetDonut from '../components/budgets/BudgetDonut.jsx'
 import BudgetEditor from '../components/budgets/BudgetEditor.jsx'
 import BudgetRow from '../components/budgets/BudgetRow.jsx'
@@ -8,14 +10,15 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import { categoriesOfKind, findCategory } from '../domain/categories.js'
 import { formatMoney } from '../domain/money.js'
-import { budgetDonut, budgetProgress, transactionsInMonth } from '../domain/summary.js'
+import { bucketBreakdown, budgetDonut, budgetProgress, monthTotals, transactionsInMonth } from '../domain/summary.js'
 import { sortTransactions } from '../domain/transactions.js'
-import { setBudget } from '../state/actions.js'
+import { setBudget, updateSettings } from '../state/actions.js'
 import { useStore } from '../state/hooks.js'
 
 export default function BudgetsView({ month, onMonthChange, onSeeCategory }) {
   const { state, dispatch } = useStore()
   const [editingId, setEditingId] = useState(null)
+  const [editingAllocation, setEditingAllocation] = useState(false)
   // A set, because more than one row can be open at a time.
   const [expanded, setExpanded] = useState(() => new Set())
 
@@ -29,6 +32,10 @@ export default function BudgetsView({ month, onMonthChange, onSeeCategory }) {
   )
 
   const donut = useMemo(() => budgetDonut(rows, totals), [rows, totals])
+  const allocationBreakdown = useMemo(() => {
+    const incomeCents = monthTotals(monthTransactions).incomeCents
+    return bucketBreakdown(monthTransactions, state.categories, state.settings.allocation, incomeCents)
+  }, [monthTransactions, state.categories, state.settings.allocation])
 
   const byCategory = useMemo(() => {
     const grouped = new Map()
@@ -70,6 +77,12 @@ export default function BudgetsView({ month, onMonthChange, onSeeCategory }) {
   return (
     <div className="space-y-4">
       <MonthSwitcher month={month} onChange={onMonthChange} />
+
+      <AllocationPanel
+        breakdown={allocationBreakdown}
+        currency={currency}
+        onEdit={() => setEditingAllocation(true)}
+      />
 
       {rows.length === 0 ? (
         <EmptyState
@@ -139,6 +152,19 @@ export default function BudgetsView({ month, onMonthChange, onSeeCategory }) {
           </ul>
         </section>
       ) : null}
+
+      <Modal open={editingAllocation} title="Adjust your 50/30/20 split" onClose={() => setEditingAllocation(false)}>
+        {editingAllocation ? (
+          <AllocationEditor
+            allocation={state.settings.allocation}
+            onSave={(allocation) => {
+              dispatch(updateSettings({ allocation }))
+              setEditingAllocation(false)
+            }}
+            onCancel={() => setEditingAllocation(false)}
+          />
+        ) : null}
+      </Modal>
 
       <Modal
         open={editingCategory !== null}

@@ -2,8 +2,17 @@ import { useState } from 'react'
 import Button from '../ui/Button.jsx'
 import Field, { controlClass, controlErrorClass } from '../ui/Field.jsx'
 import CategoryIcon from '../ui/CategoryIcon.jsx'
-import { MAX_CATEGORY_NAME, validateCategoryName } from '../../domain/categories.js'
+import SegmentedControl from '../ui/SegmentedControl.jsx'
+import {
+  BUCKET_LABELS,
+  EXPENSE_BUCKETS,
+  MAX_CATEGORY_NAME,
+  SAVINGS_CATEGORY_ID,
+  validateCategoryName,
+} from '../../domain/categories.js'
 import { DEFAULT_ICON, ICON_GROUPS } from '../../domain/icons.js'
+
+const BUCKET_OPTIONS = EXPENSE_BUCKETS.map((bucket) => ({ value: bucket, label: BUCKET_LABELS[bucket] }))
 
 /**
  * Adds or renames one category, and deletes it after saying how many
@@ -24,8 +33,13 @@ export default function CategoryEditor({
 }) {
   const [name, setName] = useState(category?.name ?? '')
   const [icon, setIcon] = useState(category?.icon ?? DEFAULT_ICON)
+  const [bucket, setBucket] = useState(category?.bucket ?? 'wants')
   const [error, setError] = useState(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+
+  // The Savings category is locked to its own bucket; income has no bucket.
+  const bucketLocked = category?.id === SAVINGS_CATEGORY_ID
+  const showBucket = kind === 'expense' && !bucketLocked
 
   function handleSubmit(event) {
     event.preventDefault()
@@ -34,7 +48,7 @@ export default function CategoryEditor({
       setError(result.error)
       return
     }
-    onSubmit(result.name, icon)
+    onSubmit(result.name, icon, showBucket ? bucket : undefined)
   }
 
   return (
@@ -90,6 +104,20 @@ export default function CategoryEditor({
           ))}
         </div>
       </fieldset>
+
+      {showBucket ? (
+        <div>
+          <p className="mb-1.5 text-sm font-medium text-zinc-700 dark:text-zinc-300">50/30/20 bucket</p>
+          <SegmentedControl label="Bucket" value={bucket} options={BUCKET_OPTIONS} onChange={setBucket} />
+          <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+            Which part of the needs / wants / savings split this category counts toward.
+          </p>
+        </div>
+      ) : bucketLocked ? (
+        <p className="rounded-xl border border-zinc-200 px-3 py-2 text-sm text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+          Counts as savings — this category holds the money you put toward goals.
+        </p>
+      ) : null}
 
       {confirmingDelete ? (
         <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 dark:border-rose-900 dark:bg-rose-950/40">
