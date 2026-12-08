@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { reducer } from './reducer.js'
 import { createEmptyState } from '../domain/schema.js'
-import { FALLBACK_CATEGORY_IDS, OTHER_CATEGORY_ID, SAVINGS_CATEGORY_ID } from '../domain/categories.js'
+import { DEBT_CATEGORY_ID, FALLBACK_CATEGORY_IDS, OTHER_CATEGORY_ID, SAVINGS_CATEGORY_ID } from '../domain/categories.js'
 import * as actions from './actions.js'
 
 const VALID = {
@@ -96,8 +96,8 @@ describe('categories', () => {
       createEmptyState(),
       actions.addCategory('Pets', 'expense', { colorKey: '#ff0000', icon: 'not-an-icon' }),
     )
-    // Expense defaults use all eight slots, so an invalid one wraps to the first.
-    expect(fallback.categories.at(-1)).toMatchObject({ colorKey: 'blue', icon: 'tag' })
+    // Expense has more defaults than palette slots, so an invalid one wraps round.
+    expect(fallback.categories.at(-1)).toMatchObject({ colorKey: 'orange', icon: 'tag' })
 
     // A category has to be one kind or the other.
     const base = createEmptyState()
@@ -228,6 +228,11 @@ describe('category buckets', () => {
     const base = createEmptyState()
     expect(reducer(base, actions.deleteCategory(SAVINGS_CATEGORY_ID, 'cat_food'))).toBe(base)
   })
+
+  it('never deletes the Debt category, since repayments live there', () => {
+    const base = createEmptyState()
+    expect(reducer(base, actions.deleteCategory(DEBT_CATEGORY_ID, 'cat_food'))).toBe(base)
+  })
 })
 
 describe('allocation and the review marker', () => {
@@ -307,5 +312,66 @@ describe('goals', () => {
     expect(after.goals).toEqual([])
     expect(after.transactions).toHaveLength(1)
     expect(after.transactions[0]).toMatchObject({ amountCents: 50000, categoryId: SAVINGS_CATEGORY_ID, goalId: null })
+  })
+})
+
+describe('debts', () => {
+  it('adds, renames and retotals a debt', () => {
+    const added = reducer(createEmptyState(), actions.addDebt('  Alex  ', 100000, 1000))
+    const debt = added.debts.at(-1)
+    expect(debt).toMatchObject({ name: 'Alex', totalCents: 100000, createdAt: 1000 })
+    expect(debt.id).toMatch(/^debt_/)
+
+    expect(reducer(added, actions.updateDebt(debt.id, { name: 'Alex P.' })).debts.at(-1).name).toBe('Alex P.')
+    expect(reducer(added, actions.updateDebt(debt.id, { totalCents: 120000 })).debts.at(-1).totalCents).toBe(120000)
+    expect(reducer(added, actions.updateDebt(debt.id, { totalCents: 0 }))).toBe(added)
+    expect(reducer(added, actions.updateDebt(debt.id, { name: '  ' }))).toBe(added)
+  })
+
+  it('refuses a debt with no name or a non-positive total', () => {
+    const base = createEmptyState()
+    expect(reducer(base, actions.addDebt('', 1000)).debts).toEqual([])
+    expect(reducer(base, actions.addDebt('Bank', 0)).debts).toEqual([])
+    expect(reducer(base, actions.addDebt('Bank', -500)).debts).toEqual([])
+  })
+
+  it('records a repayment as a Debt expense linked to the debt', () => {
+    let state = reducer(createEmptyState(), actions.addDebt('Alex', 100000, 1))
+    const { id } = state.debts.at(-1)
+    state = reducer(
+      state,
+      actions.recordRepayment(id, { amountCents: 40000, date: '2026-12-01', time: '09:00', note: 'Alex' }, 2000),
+    )
+    expect(state.transactions[0]).toMatchObject({
+      amountCents: 40000,
+      type: 'expense',
+      categoryId: DEBT_CATEGORY_ID,
+      debtId: id,
+    })
+  })
+
+  it('drops a debtId that names no debt, leaving a plain Debt expense', () => {
+    const state = reducer(
+      createEmptyState(),
+      actions.recordRepayment('debt_gone', { amountCents: 40000, date: '2026-12-01', time: '09:00', note: '' }, 1),
+    )
+    expect(state.transactions[0].categoryId).toBe(DEBT_CATEGORY_ID)
+    expect(state.transactions[0].debtId).toBe(null)
+  })
+
+  it('a normal transaction is stored with a null debtId', () => {
+    const state = reducer(createEmptyState(), actions.addTransaction(VALID, 1))
+    expect(state.transactions[0].debtId).toBe(null)
+  })
+
+  it('deleting a debt keeps its repayments but cuts their link', () => {
+    let state = reducer(createEmptyState(), actions.addDebt('Alex', 100000, 1))
+    const { id } = state.debts.at(-1)
+    state = reducer(state, actions.recordRepayment(id, { amountCents: 40000, date: '2026-12-01', time: '09:00', note: '' }, 2))
+
+    const after = reducer(state, actions.deleteDebt(id))
+    expect(after.debts).toEqual([])
+    expect(after.transactions).toHaveLength(1)
+    expect(after.transactions[0]).toMatchObject({ amountCents: 40000, categoryId: DEBT_CATEGORY_ID, debtId: null })
   })
 })

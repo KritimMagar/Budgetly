@@ -34,6 +34,7 @@ export function createEmptyState() {
     transactions: [],
     budgets: {},
     goals: [],
+    debts: [],
   }
 }
 
@@ -66,6 +67,24 @@ function normalizeGoals(raw) {
     })
   }
   return goals
+}
+
+function normalizeDebts(raw) {
+  const debts = []
+  const seen = new Set()
+  for (const candidate of Array.isArray(raw) ? raw : []) {
+    if (!candidate || typeof candidate.id !== 'string' || seen.has(candidate.id)) continue
+    const name = String(candidate.name ?? '').trim()
+    if (name === '' || !isValidCents(candidate.totalCents)) continue
+    seen.add(candidate.id)
+    debts.push({
+      id: candidate.id,
+      name,
+      totalCents: candidate.totalCents,
+      createdAt: Number.isFinite(candidate.createdAt) ? candidate.createdAt : 0,
+    })
+  }
+  return debts
 }
 
 function normalizeCategories(raw) {
@@ -173,6 +192,8 @@ export function normalizeState(raw) {
 
   const goals = normalizeGoals(raw.goals)
   const goalIds = new Set(goals.map((goal) => goal.id))
+  const debts = normalizeDebts(raw.debts)
+  const debtIds = new Set(debts.map((debt) => debt.id))
 
   const transactions = []
   const seenIds = new Set()
@@ -203,6 +224,11 @@ export function normalizeState(raw) {
         typeof candidate.goalId === 'string' && candidate.type === 'expense' && goalIds.has(candidate.goalId)
           ? candidate.goalId
           : null,
+      // A repayment links to its debt, on the same terms as a goal link.
+      debtId:
+        typeof candidate.debtId === 'string' && candidate.type === 'expense' && debtIds.has(candidate.debtId)
+          ? candidate.debtId
+          : null,
       createdAt: Number.isFinite(candidate.createdAt) ? candidate.createdAt : 0,
       updatedAt: Number.isFinite(candidate.updatedAt) ? candidate.updatedAt : 0,
     })
@@ -221,5 +247,6 @@ export function normalizeState(raw) {
     transactions,
     budgets,
     goals,
+    debts,
   }
 }

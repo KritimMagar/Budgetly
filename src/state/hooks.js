@@ -35,6 +35,10 @@ export function useGoals() {
   return useStore().state.goals
 }
 
+export function useDebts() {
+  return useStore().state.debts
+}
+
 export function useAllocation() {
   return useStore().state.settings.allocation
 }

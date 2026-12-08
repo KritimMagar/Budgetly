@@ -23,10 +23,19 @@ export const CATEGORY_KINDS = ['expense', 'income']
  */
 export const SAVINGS_CATEGORY_ID = 'cat_savings'
 
-/** Categories that must always exist, so neither can be deleted. */
+/**
+ * The home for money paid toward a debt. Like Savings it is an ordinary
+ * expense — a repayment leaves your balance — and reserved so it cannot be
+ * deleted while debts rely on it. Its bucket is not locked: a repayment is a
+ * need by default, but you can file it elsewhere in the 50/30/20 split.
+ */
+export const DEBT_CATEGORY_ID = 'cat_debt'
+
+/** Categories that must always exist, so none can be deleted. */
 export const RESERVED_CATEGORY_IDS = [
   ...Object.values(FALLBACK_CATEGORY_IDS),
   SAVINGS_CATEGORY_ID,
+  DEBT_CATEGORY_ID,
 ]
 
 /**
@@ -49,6 +58,7 @@ export const DEFAULT_CATEGORIES = [
   { id: 'cat_fun', name: 'Fun', kind: 'expense', bucket: 'wants', colorKey: 'magenta', icon: 'gamepad-2', builtin: true },
   { id: 'cat_health', name: 'Health', kind: 'expense', bucket: 'needs', colorKey: 'green', icon: 'heart-pulse', builtin: true },
   { id: SAVINGS_CATEGORY_ID, name: 'Savings', kind: 'expense', bucket: 'savings', colorKey: 'red', icon: 'piggy-bank', builtin: true },
+  { id: DEBT_CATEGORY_ID, name: 'Debt', kind: 'expense', bucket: 'needs', colorKey: 'blue', icon: 'banknote', builtin: true },
   { id: FALLBACK_CATEGORY_IDS.expense, name: 'Other', kind: 'expense', bucket: 'wants', colorKey: 'violet', icon: DEFAULT_ICON, builtin: true },
 
   { id: 'cat_salary', name: 'Salary', kind: 'income', bucket: null, colorKey: 'blue', icon: 'wallet', builtin: true },

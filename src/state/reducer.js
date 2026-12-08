@@ -28,7 +28,11 @@ export function reducer(state, action) {
         typeof action.payload.goalId === 'string' && state.goals.some((g) => g.id === action.payload.goalId)
           ? action.payload.goalId
           : null
-      const transaction = { ...action.payload, goalId }
+      const debtId =
+        typeof action.payload.debtId === 'string' && state.debts.some((d) => d.id === action.payload.debtId)
+          ? action.payload.debtId
+          : null
+      const transaction = { ...action.payload, goalId, debtId }
       if (!isStorableTransaction(transaction)) return state
       if (!hasCategoryOfKind(state, transaction.categoryId, transaction.type)) return state
       return { ...state, transactions: [transaction, ...state.transactions] }
@@ -209,6 +213,48 @@ export function reducer(state, action) {
         goals: state.goals.filter((goal) => goal.id !== id),
         transactions: state.transactions.map((transaction) =>
           transaction.goalId === id ? { ...transaction, goalId: null } : transaction,
+        ),
+      }
+    }
+
+    case 'debt/add': {
+      const { id, name, totalCents, createdAt } = action.payload
+      const trimmed = String(name ?? '').trim()
+      if (trimmed === '' || !isValidCents(totalCents) || state.debts.some((d) => d.id === id)) return state
+      return { ...state, debts: [...state.debts, { id, name: trimmed, totalCents, createdAt }] }
+    }
+
+    case 'debt/update': {
+      const { id, name, totalCents } = action.payload
+      if (!state.debts.some((d) => d.id === id)) return state
+
+      const patch = {}
+      if (name !== undefined) {
+        const trimmed = String(name).trim()
+        if (trimmed === '') return state
+        patch.name = trimmed
+      }
+      if (totalCents !== undefined) {
+        if (!isValidCents(totalCents)) return state
+        patch.totalCents = totalCents
+      }
+      if (Object.keys(patch).length === 0) return state
+      return {
+        ...state,
+        debts: state.debts.map((debt) => (debt.id === id ? { ...debt, ...patch } : debt)),
+      }
+    }
+
+    case 'debt/delete': {
+      const { id } = action.payload
+      if (!state.debts.some((d) => d.id === id)) return state
+      // The repayments were real spending, so they stay; only the link to the
+      // vanished debt is cut, leaving them as plain Debt expenses.
+      return {
+        ...state,
+        debts: state.debts.filter((debt) => debt.id !== id),
+        transactions: state.transactions.map((transaction) =>
+          transaction.debtId === id ? { ...transaction, debtId: null } : transaction,
         ),
       }
     }

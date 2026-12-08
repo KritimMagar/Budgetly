@@ -1,5 +1,5 @@
 import { createId } from '../domain/ids.js'
-import { SAVINGS_CATEGORY_ID } from '../domain/categories.js'
+import { DEBT_CATEGORY_ID, SAVINGS_CATEGORY_ID } from '../domain/categories.js'
 
 /**
  * Action creators own the impure bits — ids and timestamps — so the reducer
@@ -70,6 +70,39 @@ export function contributeToGoal(goalId, value, now = Date.now()) {
       type: 'expense',
       categoryId: SAVINGS_CATEGORY_ID,
       goalId,
+      id: createId('txn'),
+      createdAt: now,
+      updatedAt: now,
+    },
+  }
+}
+
+export function addDebt(name, totalCents, now = Date.now()) {
+  return { type: 'debt/add', payload: { id: createId('debt'), name, totalCents, createdAt: now } }
+}
+
+/** Patch may carry a name, a total, or both. */
+export function updateDebt(id, patch) {
+  return { type: 'debt/update', payload: { id, ...patch } }
+}
+
+export function deleteDebt(id) {
+  return { type: 'debt/delete', payload: { id } }
+}
+
+/**
+ * A repayment is an ordinary expense in the Debt category, linked back to the
+ * debt. It leaves the balance like any spending; the link is what the debt's
+ * remaining amount is paid down from.
+ */
+export function recordRepayment(debtId, value, now = Date.now()) {
+  return {
+    type: 'transaction/add',
+    payload: {
+      ...value,
+      type: 'expense',
+      categoryId: DEBT_CATEGORY_ID,
+      debtId,
       id: createId('txn'),
       createdAt: now,
       updatedAt: now,

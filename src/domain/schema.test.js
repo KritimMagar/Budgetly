@@ -24,7 +24,7 @@ describe('createEmptyState', () => {
       lastSeenMonth: null,
     })
     expect(categoriesOfKind(state.categories, 'expense').map((c) => c.name)).toEqual([
-      'Food', 'Rent', 'Transport', 'Bills', 'Fun', 'Health', 'Savings', 'Other',
+      'Food', 'Rent', 'Transport', 'Bills', 'Fun', 'Health', 'Savings', 'Debt', 'Other',
     ])
     expect(categoriesOfKind(state.categories, 'income').map((c) => c.name)).toEqual([
       'Salary', 'Freelance', 'Gift', 'Other',
@@ -32,6 +32,7 @@ describe('createEmptyState', () => {
     expect(state.transactions).toEqual([])
     expect(state.budgets).toEqual({})
     expect(state.goals).toEqual([])
+    expect(state.debts).toEqual([])
   })
 })
 
@@ -65,6 +66,26 @@ describe('normalizeState', () => {
       transactions: [{ ...transaction, type: 'income', categoryId: 'cat_gone' }],
     })
     expect(income.transactions[0].categoryId).toBe(FALLBACK_CATEGORY_IDS.income)
+  })
+
+  it('keeps a valid debt link and drops one that names no debt', () => {
+    const state = normalizeState({
+      version: 3,
+      debts: [{ id: 'debt_a', name: 'Alex', totalCents: 100000 }],
+      transactions: [
+        { ...transaction, id: 't1', categoryId: 'cat_debt', debtId: 'debt_a' },
+        { ...transaction, id: 't2', categoryId: 'cat_debt', debtId: 'debt_gone' },
+        { ...transaction, id: 't3', categoryId: 'cat_debt' },
+      ],
+    })
+    const byId = Object.fromEntries(state.transactions.map((t) => [t.id, t.debtId]))
+    expect(byId).toEqual({ t1: 'debt_a', t2: null, t3: null })
+  })
+
+  it('gives older data the reserved Debt category and an empty debts list', () => {
+    const state = normalizeState({ version: 2, categories: [], transactions: [] })
+    expect(state.categories.some((c) => c.id === 'cat_debt')).toBe(true)
+    expect(state.debts).toEqual([])
   })
 
   it('gives a transaction stored before times existed midnight, rather than dropping it', () => {
@@ -174,7 +195,7 @@ describe('seeding defaults into older data', () => {
 
     expect(names(state, 'income')).toEqual(['Salary', 'Freelance', 'Gift', 'Other'])
     expect(names(state, 'expense')).toEqual([
-      'Food', 'Rent', 'Transport', 'Bills', 'Fun', 'Health', 'Savings', 'Other',
+      'Food', 'Rent', 'Transport', 'Bills', 'Fun', 'Health', 'Savings', 'Debt', 'Other',
     ])
   })
 

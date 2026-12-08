@@ -4,6 +4,7 @@ import {
   bucketBreakdown,
   budgetDonut,
   budgetProgress,
+  debtsProgress,
   goalsProgress,
   monthTotals,
   monthlyReview,
@@ -379,5 +380,50 @@ describe('monthlyReview', () => {
 
   it('knows whether the month had any activity at all', () => {
     expect(monthlyReview([], categories, allocation).hasActivity).toBe(false)
+  })
+})
+
+describe('debtsProgress', () => {
+  const debts = [
+    { id: 'debt_a', name: 'Alex', totalCents: 100000, createdAt: 1 },
+    { id: 'debt_b', name: 'Bank', totalCents: 500000, createdAt: 2 },
+  ]
+  const repayments = [
+    txn({ categoryId: 'cat_debt', amountCents: 40000, debtId: 'debt_a' }),
+    txn({ categoryId: 'cat_debt', amountCents: 10000, debtId: 'debt_a', date: '2026-10-02' }),
+    txn({ categoryId: 'cat_debt', amountCents: 500000, debtId: 'debt_b' }),
+    // A plain Debt expense with no link is not counted toward any debt.
+    txn({ categoryId: 'cat_debt', amountCents: 7777 }),
+  ]
+
+  it('sums repayments per debt across all months', () => {
+    const rows = debtsProgress(debts, repayments)
+    const alex = rows.find((r) => r.id === 'debt_a')
+    expect(alex).toMatchObject({ paidCents: 50000, remainingCents: 50000, settled: false, repaymentCount: 2 })
+    expect(Math.round(alex.percent)).toBe(50)
+  })
+
+  it('caps at 100, marks a cleared debt settled and sorts it last', () => {
+    const rows = debtsProgress(debts, repayments)
+    expect(rows.map((r) => r.id)).toEqual(['debt_a', 'debt_b'])
+    const bank = rows.find((r) => r.id === 'debt_b')
+    expect(bank).toMatchObject({ settled: true, remainingCents: 0 })
+    expect(bank.percent).toBe(100)
+  })
+
+  it('ignores a non-expense carrying a debtId', () => {
+    const rows = debtsProgress(debts, [txn({ type: 'income', amountCents: 5000, debtId: 'debt_a' })])
+    expect(rows.find((r) => r.id === 'debt_a').paidCents).toBe(0)
+  })
+
+  it('orders by most still owed first', () => {
+    const rows = debtsProgress(
+      [
+        { id: 'small', name: 'Small', totalCents: 10000, createdAt: 1 },
+        { id: 'big', name: 'Big', totalCents: 90000, createdAt: 2 },
+      ],
+      [],
+    )
+    expect(rows.map((r) => r.id)).toEqual(['big', 'small'])
   })
 })

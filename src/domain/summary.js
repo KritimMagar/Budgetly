@@ -270,6 +270,42 @@ export function goalsProgress(goals, transactions) {
 }
 
 /**
+ * How far each debt has been paid down. Progress is every repayment ever made
+ * toward it, since a debt is cleared over time. Settled debts sort to the
+ * bottom so what you still owe stays on top.
+ */
+export function debtsProgress(debts, transactions) {
+  const paidByDebt = new Map()
+  for (const transaction of transactions) {
+    if (transaction.type !== 'expense' || !transaction.debtId) continue
+    paidByDebt.set(transaction.debtId, (paidByDebt.get(transaction.debtId) ?? 0) + transaction.amountCents)
+  }
+
+  const rows = debts.map((debt) => {
+    const paidCents = paidByDebt.get(debt.id) ?? 0
+    const settled = paidCents >= debt.totalCents
+    return {
+      id: debt.id,
+      name: debt.name,
+      totalCents: debt.totalCents,
+      paidCents,
+      remainingCents: Math.max(debt.totalCents - paidCents, 0),
+      percent: debt.totalCents === 0 ? 0 : Math.min((paidCents / debt.totalCents) * 100, 100),
+      settled,
+      repaymentCount: transactions.filter((t) => t.type === 'expense' && t.debtId === debt.id).length,
+    }
+  })
+
+  rows.sort((a, b) => {
+    if (a.settled !== b.settled) return a.settled ? 1 : -1
+    // Most still owing first, so the biggest remaining debt leads.
+    if (b.remainingCents !== a.remainingCents) return b.remainingCents - a.remainingCents
+    return a.name.localeCompare(b.name)
+  })
+  return rows
+}
+
+/**
  * The end-of-month recap shown when a new month begins: last month's income,
  * spending, saving and balance, its bucket split, and a few plain-language
  * notes drawn from the numbers. Pure, so the wording is tested rather than

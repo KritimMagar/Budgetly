@@ -30,14 +30,13 @@ describe('palette', () => {
 })
 
 describe('default categories', () => {
-  it('gives each kind distinct slots drawn from the leading palette entries', () => {
+  it('draws default colours from the palette, using as many distinct slots as it holds', () => {
     for (const kind of ['expense', 'income']) {
       const keys = categoriesOfKind(createDefaultCategories(), kind).map((c) => c.colorKey)
-      expect(new Set(keys).size, kind).toBe(keys.length)
       expect(keys.every(isColorKey), kind).toBe(true)
-      // Every slot used is one of the first N of the palette — a reserved
-      // category may sit out of sequence, so this is a set, not an ordering.
-      expect([...keys].sort(), kind).toEqual([...COLOR_KEYS.slice(0, keys.length)].sort())
+      // Within the palette size every slot is distinct; once a kind has more
+      // categories than the palette has colours, slots repeat (documented).
+      expect(new Set(keys).size, kind).toBe(Math.min(keys.length, COLOR_KEYS.length))
     }
   })
 
@@ -49,9 +48,9 @@ describe('default categories', () => {
 
   it('hands a new category the next slot unused by its own kind', () => {
     const categories = createDefaultCategories()
-    // Expense now fills all eight slots (Savings took the last), so the next
-    // wraps back to the first; income still has four free after its first.
-    expect(nextColorKey(categories, 'expense')).toBe('blue')
+    // Expense has more categories than the palette has slots, so the next one
+    // wraps round the palette by position; income still has free slots.
+    expect(nextColorKey(categories, 'expense')).toBe('orange')
     expect(nextColorKey(categories, 'income')).toBe('magenta')
     expect(nextColorKey([{ kind: 'income', colorKey: 'blue' }], 'income')).toBe('orange')
   })
