@@ -87,7 +87,7 @@ export default function BudgetsView({ month, onMonthChange, onSeeCategory }) {
       {rows.length === 0 ? (
         <EmptyState
           title="Nothing to budget yet"
-          description="Categories show up here as you spend on them, ready for a monthly limit."
+          description="Categories show up here as you spend on them. Set a limit once and it applies every month until you change it."
         />
       ) : (
         <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
@@ -99,6 +99,9 @@ export default function BudgetsView({ month, onMonthChange, onSeeCategory }) {
               </p>
             ) : null}
           </div>
+          <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
+            Each limit is set once and applies every month — only the spending below changes as you switch months. Edit a limit any time with its pencil.
+          </p>
           {donut.categoryCount >= 2 ? (
             <div className="mt-4">
               <BudgetDonut

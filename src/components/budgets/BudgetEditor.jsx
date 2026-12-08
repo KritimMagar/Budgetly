@@ -26,7 +26,7 @@ export default function BudgetEditor({ category, budgetCents, currency, onSave, 
       <Field
         label={`Monthly budget for ${category.name}`}
         error={error}
-        hint="Applies to every month until you change it."
+        hint="Set once — this applies every month until you change it here."
       >
         {(props) => (
           <div className="relative">
