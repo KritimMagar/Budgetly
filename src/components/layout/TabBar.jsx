@@ -1,4 +1,6 @@
-import { PiggyBank } from 'lucide-react'
+import { HandCoins, PiggyBank } from 'lucide-react'
+
+const LUCIDE_TABS = { savings: PiggyBank, debts: HandCoins }
 
 const ICONS = {
   month: (
@@ -53,8 +55,11 @@ export default function TabBar({ tabs, activeId, onChange }) {
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
                 }`}
               >
-                {tab.id === 'savings' ? (
-                  <PiggyBank aria-hidden="true" className="h-5 w-5" strokeWidth={1.7} />
+                {LUCIDE_TABS[tab.id] ? (
+                  (() => {
+                    const Glyph = LUCIDE_TABS[tab.id]
+                    return <Glyph aria-hidden="true" className="h-5 w-5" strokeWidth={1.7} />
+                  })()
                 ) : (
                   <svg
                     viewBox="0 0 24 24"
