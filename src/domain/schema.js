@@ -1,27 +1,39 @@
 import {
-  FALLBACK_CATEGORY_IDS,
+  RESERVED_CATEGORY_IDS,
+  SAVINGS_CATEGORY_ID,
   createDefaultCategories,
+  defaultBucketFor,
   fallbackCategoryId,
+  isBucket,
   isCategoryKind,
 } from './categories.js'
 import { isStorableTransaction } from './transactions.js'
 import { isValidCents } from './money.js'
 import { DEFAULT_ICON, isIconName } from './icons.js'
-import { MIDNIGHT, isValidTime } from './dates.js'
+import { MIDNIGHT, isValidMonth, isValidTime } from './dates.js'
 import { COLOR_KEYS, colorKeyAt, isColorKey } from './palette.js'
+import { isValidAllocation } from './allocation.js'
 
 export const STORAGE_KEY = 'budgetly.v1'
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
-export const DEFAULT_SETTINGS = { currency: 'EUR', theme: 'dark' }
+export const DEFAULT_ALLOCATION = { needs: 50, wants: 30, savings: 20 }
+export const DEFAULT_SETTINGS = {
+  currency: 'EUR',
+  theme: 'dark',
+  allocation: { ...DEFAULT_ALLOCATION },
+  // The month the user last saw the review for; null means never shown.
+  lastSeenMonth: null,
+}
 
 export function createEmptyState() {
   return {
     version: SCHEMA_VERSION,
-    settings: { ...DEFAULT_SETTINGS },
+    settings: { ...DEFAULT_SETTINGS, allocation: { ...DEFAULT_ALLOCATION } },
     categories: createDefaultCategories(),
     transactions: [],
     budgets: {},
+    goals: [],
   }
 }
 
@@ -31,7 +43,29 @@ function normalizeSettings(raw) {
       ? raw.currency.toUpperCase()
       : DEFAULT_SETTINGS.currency
   const theme = raw?.theme === 'light' ? 'light' : 'dark'
-  return { currency, theme }
+  const allocation = isValidAllocation(raw?.allocation)
+    ? { needs: raw.allocation.needs, wants: raw.allocation.wants, savings: raw.allocation.savings }
+    : { ...DEFAULT_ALLOCATION }
+  const lastSeenMonth = isValidMonth(raw?.lastSeenMonth) ? raw.lastSeenMonth : null
+  return { currency, theme, allocation, lastSeenMonth }
+}
+
+function normalizeGoals(raw) {
+  const goals = []
+  const seen = new Set()
+  for (const candidate of Array.isArray(raw) ? raw : []) {
+    if (!candidate || typeof candidate.id !== 'string' || seen.has(candidate.id)) continue
+    const name = String(candidate.name ?? '').trim()
+    if (name === '' || !isValidCents(candidate.targetCents)) continue
+    seen.add(candidate.id)
+    goals.push({
+      id: candidate.id,
+      name,
+      targetCents: candidate.targetCents,
+      createdAt: Number.isFinite(candidate.createdAt) ? candidate.createdAt : 0,
+    })
+  }
+  return goals
 }
 
 function normalizeCategories(raw) {
@@ -53,21 +87,34 @@ function normalizeCategories(raw) {
       id: candidate.id,
       name,
       kind,
+      bucket: bucketFor(candidate.id, kind, candidate.bucket),
       colorKey: isColorKey(candidate.colorKey) ? candidate.colorKey : colorKeyAt(sameKind),
       icon: isIconName(candidate.icon) ? candidate.icon : (defaultIcons.get(candidate.id) ?? DEFAULT_ICON),
       builtin: candidate.builtin === true,
     })
   }
 
-  // Each kind needs its fallback: without one there is nowhere to move
-  // transactions whose own category has gone.
+  // The reserved categories must always exist: the two fallbacks orphaned
+  // transactions fall back to, and the Savings category contributions use.
   const defaults = createDefaultCategories()
-  for (const fallbackId of Object.values(FALLBACK_CATEGORY_IDS)) {
-    if (!seen.has(fallbackId)) categories.push(defaults.find((c) => c.id === fallbackId))
+  for (const reservedId of RESERVED_CATEGORY_IDS) {
+    if (!seen.has(reservedId)) categories.push(defaults.find((c) => c.id === reservedId))
   }
-  return categories.length > Object.keys(FALLBACK_CATEGORY_IDS).length
+  return categories.length > RESERVED_CATEGORY_IDS.length
     ? categories
     : createDefaultCategories()
+}
+
+/**
+ * The bucket a category belongs in. Income has none. The Savings category is
+ * locked to savings whatever the stored value says. Everything else keeps a
+ * valid stored bucket, else the built-in default, else a plain wants.
+ */
+function bucketFor(id, kind, stored) {
+  if (kind !== 'expense') return null
+  if (id === SAVINGS_CATEGORY_ID) return 'savings'
+  if (isBucket(stored)) return stored
+  return defaultBucketFor(id)
 }
 
 /**
@@ -124,6 +171,9 @@ export function normalizeState(raw) {
     : seedMissingDefaults(normalizeCategories(raw.categories))
   const kindById = new Map(categories.map((category) => [category.id, category.kind]))
 
+  const goals = normalizeGoals(raw.goals)
+  const goalIds = new Set(goals.map((goal) => goal.id))
+
   const transactions = []
   const seenIds = new Set()
   for (const stored of Array.isArray(raw.transactions) ? raw.transactions : []) {
@@ -147,6 +197,12 @@ export function normalizeState(raw) {
       date: candidate.date,
       time: candidate.time,
       note: candidate.note,
+      // A contribution links to its goal; a link to a goal that is gone, or a
+      // link on a non-expense, is dropped rather than left dangling.
+      goalId:
+        typeof candidate.goalId === 'string' && candidate.type === 'expense' && goalIds.has(candidate.goalId)
+          ? candidate.goalId
+          : null,
       createdAt: Number.isFinite(candidate.createdAt) ? candidate.createdAt : 0,
       updatedAt: Number.isFinite(candidate.updatedAt) ? candidate.updatedAt : 0,
     })
@@ -164,5 +220,6 @@ export function normalizeState(raw) {
     categories,
     transactions,
     budgets,
+    goals,
   }
 }

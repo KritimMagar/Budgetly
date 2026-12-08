@@ -1,6 +1,7 @@
 import { isInMonth } from './dates.js'
-import { findCategory } from './categories.js'
-import { sumCents } from './money.js'
+import { BUCKET_LABELS, EXPENSE_BUCKETS, findCategory } from './categories.js'
+import { formatMoney, sumCents } from './money.js'
+import { targetCentsFor } from './allocation.js'
 
 /** All arithmetic here stays in integer cents; only percentages are floats. */
 
@@ -188,5 +189,127 @@ export function budgetDonut(rows, totals) {
     categoryCount: categories.length,
     usedPercent: totals.budgetedCents === 0 ? 0 : (totals.spentCents / totals.budgetedCents) * 100,
     overCents: Math.max(0, totals.spentCents - totals.budgetedCents),
+  }
+}
+
+/**
+ * The month's spending split into the 50/30/20 buckets and measured against
+ * the allocation. The denominator is income, so a month with no income yet
+ * has zero targets — the caller shows guidance rather than scary overspend.
+ *
+ * A bucket is "spend" (needs, wants) when staying under target is the goal, or
+ * "save" (savings) when reaching target is. `onTrack` reads each the right way.
+ */
+export function bucketBreakdown(monthTransactions, categories, allocation, incomeCents) {
+  const bucketById = new Map(categories.map((category) => [category.id, category.bucket]))
+
+  const actual = { needs: 0, wants: 0, savings: 0 }
+  for (const transaction of monthTransactions) {
+    if (transaction.type !== 'expense') continue
+    const bucket = bucketById.get(transaction.categoryId)
+    if (bucket in actual) actual[bucket] += transaction.amountCents
+  }
+
+  const rows = EXPENSE_BUCKETS.map((bucket) => {
+    const kind = bucket === 'savings' ? 'save' : 'spend'
+    const targetPercent = allocation[bucket]
+    const targetCents = targetCentsFor(incomeCents, targetPercent)
+    const actualCents = actual[bucket]
+    const onTrack = kind === 'save' ? actualCents >= targetCents : actualCents <= targetCents
+    return {
+      bucket,
+      label: BUCKET_LABELS[bucket],
+      kind,
+      targetPercent,
+      targetCents,
+      actualCents,
+      // Share of income this bucket actually took, for the bar fill.
+      actualPercent: incomeCents > 0 ? (actualCents / incomeCents) * 100 : 0,
+      onTrack,
+    }
+  })
+
+  return { rows, incomeCents, hasIncome: incomeCents > 0 }
+}
+
+/**
+ * How far each savings goal has come. Progress is every contribution ever made
+ * toward it, across all months, since a goal is saved up over time. Reached
+ * goals sort to the bottom so what still needs funding stays on top.
+ */
+export function goalsProgress(goals, transactions) {
+  const savedByGoal = new Map()
+  for (const transaction of transactions) {
+    if (transaction.type !== 'expense' || !transaction.goalId) continue
+    savedByGoal.set(transaction.goalId, (savedByGoal.get(transaction.goalId) ?? 0) + transaction.amountCents)
+  }
+
+  const rows = goals.map((goal) => {
+    const savedCents = savedByGoal.get(goal.id) ?? 0
+    const reached = savedCents >= goal.targetCents
+    return {
+      id: goal.id,
+      name: goal.name,
+      targetCents: goal.targetCents,
+      savedCents,
+      remainingCents: Math.max(goal.targetCents - savedCents, 0),
+      percent: goal.targetCents === 0 ? 0 : Math.min((savedCents / goal.targetCents) * 100, 100),
+      reached,
+      contributionCount: transactions.filter(
+        (t) => t.type === 'expense' && t.goalId === goal.id,
+      ).length,
+    }
+  })
+
+  rows.sort((a, b) => {
+    if (a.reached !== b.reached) return a.reached ? 1 : -1
+    if (b.percent !== a.percent) return b.percent - a.percent
+    return a.name.localeCompare(b.name)
+  })
+  return rows
+}
+
+/**
+ * The end-of-month recap shown when a new month begins: last month's income,
+ * spending, saving and balance, its bucket split, and a few plain-language
+ * notes drawn from the numbers. Pure, so the wording is tested rather than
+ * eyeballed; the currency is passed in only to format those notes.
+ */
+export function monthlyReview(monthTransactions, categories, allocation, currency = 'EUR') {
+  const totals = monthTotals(monthTransactions)
+  const buckets = bucketBreakdown(monthTransactions, categories, allocation, totals.incomeCents)
+  const savings = buckets.rows.find((row) => row.bucket === 'savings')
+  const savedCents = savings.actualCents
+  const savingsRatePercent = totals.incomeCents > 0 ? (savedCents / totals.incomeCents) * 100 : 0
+
+  const money = (cents) => formatMoney(cents, currency)
+  const notes = []
+
+  if (totals.balanceCents >= 0) {
+    notes.push(`You finished ${money(totals.balanceCents)} ahead — income was ${money(totals.incomeCents)} against ${money(totals.expenseCents)} spent.`)
+  } else {
+    notes.push(`You spent ${money(-totals.balanceCents)} more than you earned — ${money(totals.expenseCents)} against ${money(totals.incomeCents)} of income.`)
+  }
+
+  if (savedCents <= 0) {
+    notes.push(`You didn't set anything aside. Your target is ${savings.targetPercent}% of income.`)
+  } else if (savings.onTrack) {
+    notes.push(`You saved ${money(savedCents)} — ${Math.round(savingsRatePercent)}% of income, at or above your ${savings.targetPercent}% target. Nicely done.`)
+  } else {
+    notes.push(`You saved ${money(savedCents)} — ${Math.round(savingsRatePercent)}%, short of your ${savings.targetPercent}% target of ${money(savings.targetCents)}.`)
+  }
+
+  const wants = buckets.rows.find((row) => row.bucket === 'wants')
+  if (totals.incomeCents > 0 && !wants.onTrack) {
+    notes.push(`Wants came to ${money(wants.actualCents)}, over the ${money(wants.targetCents)} your ${wants.targetPercent}% target allows.`)
+  }
+
+  return {
+    totals,
+    savedCents,
+    savingsRatePercent,
+    buckets,
+    notes,
+    hasActivity: totals.count > 0,
   }
 }

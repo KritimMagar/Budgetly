@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { reducer } from './reducer.js'
 import { createEmptyState } from '../domain/schema.js'
-import { FALLBACK_CATEGORY_IDS, OTHER_CATEGORY_ID } from '../domain/categories.js'
+import { FALLBACK_CATEGORY_IDS, OTHER_CATEGORY_ID, SAVINGS_CATEGORY_ID } from '../domain/categories.js'
 import * as actions from './actions.js'
 
 const VALID = {
@@ -96,7 +96,8 @@ describe('categories', () => {
       createEmptyState(),
       actions.addCategory('Pets', 'expense', { colorKey: '#ff0000', icon: 'not-an-icon' }),
     )
-    expect(fallback.categories.at(-1)).toMatchObject({ colorKey: 'red', icon: 'tag' })
+    // Expense defaults use all eight slots, so an invalid one wraps to the first.
+    expect(fallback.categories.at(-1)).toMatchObject({ colorKey: 'blue', icon: 'tag' })
 
     // A category has to be one kind or the other.
     const base = createEmptyState()
@@ -201,5 +202,110 @@ describe('state/replace', () => {
     const next = reducer(createEmptyState(), actions.replaceState({ transactions: 'nope' }))
     expect(next.transactions).toEqual([])
     expect(next.settings.currency).toBe('EUR')
+  })
+})
+
+describe('category buckets', () => {
+  it('gives a new expense category the wants bucket unless told otherwise', () => {
+    const base = createEmptyState()
+    expect(reducer(base, actions.addCategory('Pets', 'expense')).categories.at(-1).bucket).toBe('wants')
+    expect(reducer(base, actions.addCategory('Rent 2', 'expense', { bucket: 'needs' })).categories.at(-1).bucket).toBe('needs')
+    // Income categories never carry a bucket.
+    expect(reducer(base, actions.addCategory('Bonus', 'income', { bucket: 'needs' })).categories.at(-1).bucket).toBe(null)
+  })
+
+  it('moves a category between buckets, but refuses an invalid or locked change', () => {
+    const base = createEmptyState()
+    expect(reducer(base, actions.updateCategory('cat_fun', { bucket: 'needs' })).categories.find((c) => c.id === 'cat_fun').bucket).toBe('needs')
+    // Savings is locked to its own bucket.
+    expect(reducer(base, actions.updateCategory(SAVINGS_CATEGORY_ID, { bucket: 'wants' }))).toBe(base)
+    // Income has no bucket to set, and nonsense is refused.
+    expect(reducer(base, actions.updateCategory('cat_salary', { bucket: 'needs' }))).toBe(base)
+    expect(reducer(base, actions.updateCategory('cat_fun', { bucket: 'luxuries' }))).toBe(base)
+  })
+
+  it('never deletes the Savings category, since contributions live there', () => {
+    const base = createEmptyState()
+    expect(reducer(base, actions.deleteCategory(SAVINGS_CATEGORY_ID, 'cat_food'))).toBe(base)
+  })
+})
+
+describe('allocation and the review marker', () => {
+  it('stores a valid split and rejects one that does not total 100', () => {
+    const base = createEmptyState()
+    expect(reducer(base, actions.updateSettings({ allocation: { needs: 60, wants: 25, savings: 15 } })).settings.allocation)
+      .toEqual({ needs: 60, wants: 25, savings: 15 })
+    expect(reducer(base, actions.updateSettings({ allocation: { needs: 60, wants: 25, savings: 25 } }))).toBe(base)
+  })
+
+  it('remembers the month the review was last seen, and can clear it', () => {
+    const base = createEmptyState()
+    const seen = reducer(base, actions.updateSettings({ lastSeenMonth: '2026-11' }))
+    expect(seen.settings.lastSeenMonth).toBe('2026-11')
+    expect(reducer(seen, actions.updateSettings({ lastSeenMonth: null })).settings.lastSeenMonth).toBe(null)
+    expect(reducer(base, actions.updateSettings({ lastSeenMonth: 'nope' }))).toBe(base)
+  })
+})
+
+describe('goals', () => {
+  it('adds, renames and retargets a goal', () => {
+    const added = reducer(createEmptyState(), actions.addGoal('  MacBook  ', 200000, 1000))
+    const goal = added.goals.at(-1)
+    expect(goal).toMatchObject({ name: 'MacBook', targetCents: 200000, createdAt: 1000 })
+    expect(goal.id).toMatch(/^goal_/)
+
+    expect(reducer(added, actions.updateGoal(goal.id, { name: 'MacBook Pro' })).goals.at(-1).name).toBe('MacBook Pro')
+    expect(reducer(added, actions.updateGoal(goal.id, { targetCents: 250000 })).goals.at(-1).targetCents).toBe(250000)
+    expect(reducer(added, actions.updateGoal(goal.id, { targetCents: 0 }))).toBe(added)
+    expect(reducer(added, actions.updateGoal(goal.id, { name: '  ' }))).toBe(added)
+  })
+
+  it('refuses a goal with no name or a non-positive target', () => {
+    const base = createEmptyState()
+    expect(reducer(base, actions.addGoal('', 1000)).goals).toEqual([])
+    expect(reducer(base, actions.addGoal('Trip', 0)).goals).toEqual([])
+    expect(reducer(base, actions.addGoal('Trip', -500)).goals).toEqual([])
+  })
+
+  it('records a contribution as a Savings expense linked to the goal', () => {
+    let state = reducer(createEmptyState(), actions.addGoal('MacBook', 200000, 1))
+    const { id } = state.goals.at(-1)
+    state = reducer(
+      state,
+      actions.contributeToGoal(id, { amountCents: 50000, date: '2026-12-01', time: '09:00', note: 'MacBook' }, 2000),
+    )
+
+    const contribution = state.transactions[0]
+    expect(contribution).toMatchObject({
+      amountCents: 50000,
+      type: 'expense',
+      categoryId: SAVINGS_CATEGORY_ID,
+      goalId: id,
+    })
+  })
+
+  it('drops a goalId that names no goal, leaving a plain Savings expense', () => {
+    const state = reducer(
+      createEmptyState(),
+      actions.contributeToGoal('goal_gone', { amountCents: 50000, date: '2026-12-01', time: '09:00', note: '' }, 1),
+    )
+    expect(state.transactions[0].categoryId).toBe(SAVINGS_CATEGORY_ID)
+    expect(state.transactions[0].goalId).toBe(null)
+  })
+
+  it('a normal transaction is stored with a null goalId', () => {
+    const state = reducer(createEmptyState(), actions.addTransaction(VALID, 1))
+    expect(state.transactions[0].goalId).toBe(null)
+  })
+
+  it('deleting a goal keeps its contributions but cuts their link', () => {
+    let state = reducer(createEmptyState(), actions.addGoal('MacBook', 200000, 1))
+    const { id } = state.goals.at(-1)
+    state = reducer(state, actions.contributeToGoal(id, { amountCents: 50000, date: '2026-12-01', time: '09:00', note: '' }, 2))
+
+    const after = reducer(state, actions.deleteGoal(id))
+    expect(after.goals).toEqual([])
+    expect(after.transactions).toHaveLength(1)
+    expect(after.transactions[0]).toMatchObject({ amountCents: 50000, categoryId: SAVINGS_CATEGORY_ID, goalId: null })
   })
 })

@@ -1,12 +1,18 @@
 import {
+  SAVINGS_CATEGORY_ID,
   categoriesOfKind,
+  defaultBucketFor,
   fallbackCategoryId,
+  findCategory,
+  isBucket,
   isCategoryKind,
-  isFallbackCategory,
+  isReservedCategory,
 } from '../domain/categories.js'
 import { colorKeyAt, isColorKey } from '../domain/palette.js'
 import { DEFAULT_ICON, isIconName } from '../domain/icons.js'
 import { isValidCents } from '../domain/money.js'
+import { isValidAllocation } from '../domain/allocation.js'
+import { isValidMonth } from '../domain/dates.js'
 import { normalizeState } from '../domain/schema.js'
 import { isStorableTransaction } from '../domain/transactions.js'
 
@@ -18,7 +24,11 @@ import { isStorableTransaction } from '../domain/transactions.js'
 export function reducer(state, action) {
   switch (action.type) {
     case 'transaction/add': {
-      const transaction = action.payload
+      const goalId =
+        typeof action.payload.goalId === 'string' && state.goals.some((g) => g.id === action.payload.goalId)
+          ? action.payload.goalId
+          : null
+      const transaction = { ...action.payload, goalId }
       if (!isStorableTransaction(transaction)) return state
       if (!hasCategoryOfKind(state, transaction.categoryId, transaction.type)) return state
       return { ...state, transactions: [transaction, ...state.transactions] }
@@ -51,7 +61,7 @@ export function reducer(state, action) {
     }
 
     case 'category/add': {
-      const { id, name, kind, colorKey, icon } = action.payload
+      const { id, name, kind, colorKey, icon, bucket } = action.payload
       const trimmed = String(name ?? '').trim()
       if (trimmed === '' || !isCategoryKind(kind) || hasCategory(state, id)) return state
       return {
@@ -62,6 +72,8 @@ export function reducer(state, action) {
             id,
             name: trimmed,
             kind,
+            // Income has no bucket; a new expense category takes a valid one or a plain wants.
+            bucket: kind === 'expense' ? (isBucket(bucket) ? bucket : 'wants') : null,
             colorKey: isColorKey(colorKey)
               ? colorKey
               : colorKeyAt(categoriesOfKind(state.categories, kind).length),
@@ -73,8 +85,9 @@ export function reducer(state, action) {
     }
 
     case 'category/update': {
-      const { id, name, icon } = action.payload
-      if (!hasCategory(state, id)) return state
+      const { id, name, icon, bucket } = action.payload
+      const category = findCategory(state.categories, id)
+      if (!category) return state
 
       const patch = {}
       if (name !== undefined) {
@@ -85,6 +98,11 @@ export function reducer(state, action) {
       if (icon !== undefined) {
         if (!isIconName(icon)) return state
         patch.icon = icon
+      }
+      if (bucket !== undefined) {
+        // Only expense categories have a bucket, and Savings is locked to its own.
+        if (category.kind !== 'expense' || id === SAVINGS_CATEGORY_ID || !isBucket(bucket)) return state
+        patch.bucket = bucket
       }
       if (Object.keys(patch).length === 0) return state
 
@@ -99,8 +117,8 @@ export function reducer(state, action) {
     case 'category/delete': {
       const { id, reassignTo } = action.payload
       const removed = state.categories.find((category) => category.id === id)
-      // Each kind's fallback is where its orphans land, so it stays.
-      if (!removed || isFallbackCategory(id)) return state
+      // Fallbacks catch orphans and Savings holds contributions, so neither goes.
+      if (!removed || isReservedCategory(id)) return state
 
       // Moving spending into an income category would corrupt every total.
       const proposed = state.categories.find((category) => category.id === reassignTo)
@@ -141,8 +159,58 @@ export function reducer(state, action) {
       if (action.payload.theme === 'dark' || action.payload.theme === 'light') {
         patch.theme = action.payload.theme
       }
+      if ('allocation' in action.payload && isValidAllocation(action.payload.allocation)) {
+        const { needs, wants, savings } = action.payload.allocation
+        patch.allocation = { needs, wants, savings }
+      }
+      if ('lastSeenMonth' in action.payload) {
+        const month = action.payload.lastSeenMonth
+        if (month === null || isValidMonth(month)) patch.lastSeenMonth = month
+      }
       if (Object.keys(patch).length === 0) return state
       return { ...state, settings: { ...state.settings, ...patch } }
+    }
+
+    case 'goal/add': {
+      const { id, name, targetCents, createdAt } = action.payload
+      const trimmed = String(name ?? '').trim()
+      if (trimmed === '' || !isValidCents(targetCents) || state.goals.some((g) => g.id === id)) return state
+      return { ...state, goals: [...state.goals, { id, name: trimmed, targetCents, createdAt }] }
+    }
+
+    case 'goal/update': {
+      const { id, name, targetCents } = action.payload
+      if (!state.goals.some((g) => g.id === id)) return state
+
+      const patch = {}
+      if (name !== undefined) {
+        const trimmed = String(name).trim()
+        if (trimmed === '') return state
+        patch.name = trimmed
+      }
+      if (targetCents !== undefined) {
+        if (!isValidCents(targetCents)) return state
+        patch.targetCents = targetCents
+      }
+      if (Object.keys(patch).length === 0) return state
+      return {
+        ...state,
+        goals: state.goals.map((goal) => (goal.id === id ? { ...goal, ...patch } : goal)),
+      }
+    }
+
+    case 'goal/delete': {
+      const { id } = action.payload
+      if (!state.goals.some((g) => g.id === id)) return state
+      // The contributions were real spending, so they stay; only the link to
+      // the vanished goal is cut, leaving them as plain Savings expenses.
+      return {
+        ...state,
+        goals: state.goals.filter((goal) => goal.id !== id),
+        transactions: state.transactions.map((transaction) =>
+          transaction.goalId === id ? { ...transaction, goalId: null } : transaction,
+        ),
+      }
     }
 
     // Used by import and reset, where the input is untrusted by definition.

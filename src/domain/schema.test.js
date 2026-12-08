@@ -17,15 +17,21 @@ const transaction = {
 describe('createEmptyState', () => {
   it('starts with the default categories and dark EUR settings', () => {
     const state = createEmptyState()
-    expect(state.settings).toEqual({ currency: 'EUR', theme: 'dark' })
+    expect(state.settings).toEqual({
+      currency: 'EUR',
+      theme: 'dark',
+      allocation: { needs: 50, wants: 30, savings: 20 },
+      lastSeenMonth: null,
+    })
     expect(categoriesOfKind(state.categories, 'expense').map((c) => c.name)).toEqual([
-      'Food', 'Rent', 'Transport', 'Bills', 'Fun', 'Health', 'Other',
+      'Food', 'Rent', 'Transport', 'Bills', 'Fun', 'Health', 'Savings', 'Other',
     ])
     expect(categoriesOfKind(state.categories, 'income').map((c) => c.name)).toEqual([
       'Salary', 'Freelance', 'Gift', 'Other',
     ])
     expect(state.transactions).toEqual([])
     expect(state.budgets).toEqual({})
+    expect(state.goals).toEqual([])
   })
 })
 
@@ -134,6 +140,8 @@ describe('normalizeState', () => {
     expect(normalizeState({ settings: { currency: 'nope', theme: 'neon' } }).settings).toEqual({
       currency: 'EUR',
       theme: 'dark',
+      allocation: { needs: 50, wants: 30, savings: 20 },
+      lastSeenMonth: null,
     })
     const custom = normalizeState({
       categories: [{ id: 'cat_x', name: 'X' }, { id: 'cat_y', name: 'Y' }],
@@ -165,7 +173,9 @@ describe('seeding defaults into older data', () => {
     })
 
     expect(names(state, 'income')).toEqual(['Salary', 'Freelance', 'Gift', 'Other'])
-    expect(names(state, 'expense')).toEqual(['Food', 'Rent', 'Transport', 'Bills', 'Fun', 'Health', 'Other'])
+    expect(names(state, 'expense')).toEqual([
+      'Food', 'Rent', 'Transport', 'Bills', 'Fun', 'Health', 'Savings', 'Other',
+    ])
   })
 
   it('keeps the data it is seeding around', () => {
@@ -179,7 +189,12 @@ describe('seeding defaults into older data', () => {
 
     expect(state.transactions).toHaveLength(1)
     expect(state.budgets).toEqual({ cat_food: 25000 })
-    expect(state.settings).toEqual({ currency: 'GBP', theme: 'light' })
+    expect(state.settings).toEqual({
+      currency: 'GBP',
+      theme: 'light',
+      allocation: { needs: 50, wants: 30, savings: 20 },
+      lastSeenMonth: null,
+    })
   })
 
   it('lets stored categories win over the defaults they replace', () => {

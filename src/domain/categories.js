@@ -15,19 +15,46 @@ export const FALLBACK_CATEGORY_IDS = {
 export const OTHER_CATEGORY_ID = FALLBACK_CATEGORY_IDS.expense
 export const CATEGORY_KINDS = ['expense', 'income']
 
-export const DEFAULT_CATEGORIES = [
-  { id: 'cat_food', name: 'Food', kind: 'expense', colorKey: 'blue', icon: 'utensils', builtin: true },
-  { id: 'cat_rent', name: 'Rent', kind: 'expense', colorKey: 'orange', icon: 'house', builtin: true },
-  { id: 'cat_transport', name: 'Transport', kind: 'expense', colorKey: 'aqua', icon: 'bus', builtin: true },
-  { id: 'cat_bills', name: 'Bills', kind: 'expense', colorKey: 'yellow', icon: 'receipt', builtin: true },
-  { id: 'cat_fun', name: 'Fun', kind: 'expense', colorKey: 'magenta', icon: 'gamepad-2', builtin: true },
-  { id: 'cat_health', name: 'Health', kind: 'expense', colorKey: 'green', icon: 'heart-pulse', builtin: true },
-  { id: FALLBACK_CATEGORY_IDS.expense, name: 'Other', kind: 'expense', colorKey: 'violet', icon: DEFAULT_ICON, builtin: true },
+/**
+ * The home for money set aside toward a savings goal. It is an ordinary
+ * expense category — a contribution leaves your balance like any spending —
+ * but it is reserved: it cannot be deleted while goals rely on it, and its
+ * bucket is locked to savings so the 50/30/20 split stays honest.
+ */
+export const SAVINGS_CATEGORY_ID = 'cat_savings'
 
-  { id: 'cat_salary', name: 'Salary', kind: 'income', colorKey: 'blue', icon: 'wallet', builtin: true },
-  { id: 'cat_freelance', name: 'Freelance', kind: 'income', colorKey: 'orange', icon: 'laptop', builtin: true },
-  { id: 'cat_gift', name: 'Gift', kind: 'income', colorKey: 'aqua', icon: 'gift', builtin: true },
-  { id: FALLBACK_CATEGORY_IDS.income, name: 'Other', kind: 'income', colorKey: 'yellow', icon: 'coins', builtin: true },
+/** Categories that must always exist, so neither can be deleted. */
+export const RESERVED_CATEGORY_IDS = [
+  ...Object.values(FALLBACK_CATEGORY_IDS),
+  SAVINGS_CATEGORY_ID,
+]
+
+/**
+ * The 50/30/20 buckets. Every expense category falls in one; income
+ * categories have none (income is what the buckets divide, not a bucket).
+ */
+export const EXPENSE_BUCKETS = ['needs', 'wants', 'savings']
+export const BUCKET_LABELS = { needs: 'Needs', wants: 'Wants', savings: 'Savings' }
+export const DEFAULT_BUCKET = 'wants'
+
+export function isBucket(value) {
+  return EXPENSE_BUCKETS.includes(value)
+}
+
+export const DEFAULT_CATEGORIES = [
+  { id: 'cat_food', name: 'Food', kind: 'expense', bucket: 'needs', colorKey: 'blue', icon: 'utensils', builtin: true },
+  { id: 'cat_rent', name: 'Rent', kind: 'expense', bucket: 'needs', colorKey: 'orange', icon: 'house', builtin: true },
+  { id: 'cat_transport', name: 'Transport', kind: 'expense', bucket: 'needs', colorKey: 'aqua', icon: 'bus', builtin: true },
+  { id: 'cat_bills', name: 'Bills', kind: 'expense', bucket: 'needs', colorKey: 'yellow', icon: 'receipt', builtin: true },
+  { id: 'cat_fun', name: 'Fun', kind: 'expense', bucket: 'wants', colorKey: 'magenta', icon: 'gamepad-2', builtin: true },
+  { id: 'cat_health', name: 'Health', kind: 'expense', bucket: 'needs', colorKey: 'green', icon: 'heart-pulse', builtin: true },
+  { id: SAVINGS_CATEGORY_ID, name: 'Savings', kind: 'expense', bucket: 'savings', colorKey: 'red', icon: 'piggy-bank', builtin: true },
+  { id: FALLBACK_CATEGORY_IDS.expense, name: 'Other', kind: 'expense', bucket: 'wants', colorKey: 'violet', icon: DEFAULT_ICON, builtin: true },
+
+  { id: 'cat_salary', name: 'Salary', kind: 'income', bucket: null, colorKey: 'blue', icon: 'wallet', builtin: true },
+  { id: 'cat_freelance', name: 'Freelance', kind: 'income', bucket: null, colorKey: 'orange', icon: 'laptop', builtin: true },
+  { id: 'cat_gift', name: 'Gift', kind: 'income', bucket: null, colorKey: 'aqua', icon: 'gift', builtin: true },
+  { id: FALLBACK_CATEGORY_IDS.income, name: 'Other', kind: 'income', bucket: null, colorKey: 'yellow', icon: 'coins', builtin: true },
 ]
 
 export const MAX_CATEGORY_NAME = 24
@@ -55,6 +82,15 @@ export function fallbackCategoryId(kind) {
 
 export function isFallbackCategory(id) {
   return Object.values(FALLBACK_CATEGORY_IDS).includes(id)
+}
+
+export function isReservedCategory(id) {
+  return RESERVED_CATEGORY_IDS.includes(id)
+}
+
+/** Built-in default bucket for a category id, for repairing older data. */
+export function defaultBucketFor(id) {
+  return DEFAULT_CATEGORIES.find((category) => category.id === id)?.bucket ?? DEFAULT_BUCKET
 }
 
 /** Name of a category id, for rows that reference a deleted one. */

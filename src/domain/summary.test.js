@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { breakdownByCategory, budgetDonut, budgetProgress, monthTotals, monthsWithData, transactionsInMonth } from './summary.js'
+import {
+  breakdownByCategory,
+  bucketBreakdown,
+  budgetDonut,
+  budgetProgress,
+  goalsProgress,
+  monthTotals,
+  monthlyReview,
+  monthsWithData,
+  transactionsInMonth,
+} from './summary.js'
 import { createDefaultCategories } from './categories.js'
 
 const categories = createDefaultCategories()
@@ -251,5 +261,123 @@ describe('budgetDonut', () => {
     expect(donut.slices).toEqual([])
     expect(donut.usedPercent).toBe(0)
     expect(donut.overCents).toBe(0)
+  })
+})
+
+describe('bucketBreakdown', () => {
+  const allocation = { needs: 50, wants: 30, savings: 20 }
+  // Food/Rent are needs, Fun is wants, Savings is the savings bucket.
+  const rows = [
+    txn({ categoryId: 'cat_food', amountCents: 40000 }),
+    txn({ categoryId: 'cat_fun', amountCents: 20000 }),
+    txn({ categoryId: 'cat_savings', amountCents: 20000 }),
+    txn({ categoryId: 'cat_salary', type: 'income', amountCents: 100000 }),
+  ]
+
+  it('sums each bucket and measures it against its share of income', () => {
+    const { rows: out, hasIncome } = bucketBreakdown(rows, categories, allocation, 100000)
+    const by = Object.fromEntries(out.map((r) => [r.bucket, r]))
+
+    expect(hasIncome).toBe(true)
+    expect(by.needs).toMatchObject({ actualCents: 40000, targetCents: 50000, kind: 'spend', onTrack: true })
+    expect(by.wants).toMatchObject({ actualCents: 20000, targetCents: 30000, kind: 'spend', onTrack: true })
+    // Saving is on track when it reaches the target, not when it stays under.
+    expect(by.savings).toMatchObject({ actualCents: 20000, targetCents: 20000, kind: 'save', onTrack: true })
+  })
+
+  it('flags a spend bucket over target and a savings bucket under target', () => {
+    const over = [
+      txn({ categoryId: 'cat_fun', amountCents: 40000 }),
+      txn({ categoryId: 'cat_savings', amountCents: 5000 }),
+      txn({ categoryId: 'cat_salary', type: 'income', amountCents: 100000 }),
+    ]
+    const by = Object.fromEntries(bucketBreakdown(over, categories, allocation, 100000).rows.map((r) => [r.bucket, r]))
+    expect(by.wants.onTrack).toBe(false)
+    expect(by.savings.onTrack).toBe(false)
+  })
+
+  it('reports no income rather than painting every bucket over', () => {
+    const { hasIncome, rows: out } = bucketBreakdown(
+      [txn({ categoryId: 'cat_food', amountCents: 5000 })],
+      categories,
+      allocation,
+      0,
+    )
+    expect(hasIncome).toBe(false)
+    expect(out.every((r) => r.targetCents === 0)).toBe(true)
+  })
+})
+
+describe('goalsProgress', () => {
+  const goals = [
+    { id: 'goal_mac', name: 'MacBook', targetCents: 200000, createdAt: 1 },
+    { id: 'goal_trip', name: 'Trip', targetCents: 100000, createdAt: 2 },
+  ]
+  const contribs = [
+    txn({ categoryId: 'cat_savings', amountCents: 50000, goalId: 'goal_mac' }),
+    txn({ categoryId: 'cat_savings', amountCents: 30000, goalId: 'goal_mac', date: '2026-10-05' }),
+    txn({ categoryId: 'cat_savings', amountCents: 100000, goalId: 'goal_trip' }),
+    // A plain savings expense with no goal link is not counted toward any goal.
+    txn({ categoryId: 'cat_savings', amountCents: 9999 }),
+  ]
+
+  it('sums contributions per goal across all months', () => {
+    const rows = goalsProgress(goals, contribs)
+    const mac = rows.find((r) => r.id === 'goal_mac')
+    expect(mac).toMatchObject({ savedCents: 80000, remainingCents: 120000, reached: false, contributionCount: 2 })
+    expect(Math.round(mac.percent)).toBe(40)
+  })
+
+  it('caps percentage at 100 and sorts reached goals last', () => {
+    const rows = goalsProgress(goals, contribs)
+    expect(rows.map((r) => r.id)).toEqual(['goal_mac', 'goal_trip'])
+    const trip = rows.find((r) => r.id === 'goal_trip')
+    expect(trip).toMatchObject({ reached: true, remainingCents: 0 })
+    expect(trip.percent).toBe(100)
+  })
+
+  it('ignores a non-expense transaction that happens to carry a goalId', () => {
+    const rows = goalsProgress(goals, [txn({ type: 'income', amountCents: 5000, goalId: 'goal_mac' })])
+    expect(rows.find((r) => r.id === 'goal_mac').savedCents).toBe(0)
+  })
+})
+
+describe('monthlyReview', () => {
+  const allocation = { needs: 50, wants: 30, savings: 20 }
+
+  it('summarises a strong month: ahead and saving on target', () => {
+    const review = monthlyReview(
+      [
+        txn({ categoryId: 'cat_salary', type: 'income', amountCents: 200000 }),
+        txn({ categoryId: 'cat_food', amountCents: 40000 }),
+        txn({ categoryId: 'cat_savings', amountCents: 40000, goalId: 'goal_mac' }),
+      ],
+      categories,
+      allocation,
+      'EUR',
+    )
+    expect(review.savedCents).toBe(40000)
+    expect(Math.round(review.savingsRatePercent)).toBe(20)
+    expect(review.notes[0]).toMatch(/ahead/i)
+    expect(review.notes.some((n) => /at or above your 20% target/i.test(n))).toBe(true)
+  })
+
+  it('calls out an overspent, under-saved month', () => {
+    const review = monthlyReview(
+      [
+        txn({ categoryId: 'cat_salary', type: 'income', amountCents: 100000 }),
+        txn({ categoryId: 'cat_fun', amountCents: 120000 }),
+      ],
+      categories,
+      allocation,
+      'EUR',
+    )
+    expect(review.notes[0]).toMatch(/more than you earned/i)
+    expect(review.notes.some((n) => /didn't set anything aside/i.test(n))).toBe(true)
+    expect(review.notes.some((n) => /Wants came to/i.test(n))).toBe(true)
+  })
+
+  it('knows whether the month had any activity at all', () => {
+    expect(monthlyReview([], categories, allocation).hasActivity).toBe(false)
   })
 })

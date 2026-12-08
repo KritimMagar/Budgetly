@@ -31,6 +31,14 @@ export function useBudgets() {
   return useStore().state.budgets
 }
 
+export function useGoals() {
+  return useStore().state.goals
+}
+
+export function useAllocation() {
+  return useStore().state.settings.allocation
+}
+
 export function useTheme() {
   return useStore().state.settings.theme
 }
